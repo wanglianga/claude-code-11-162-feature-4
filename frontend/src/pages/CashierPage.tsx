@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { api, fmtMoney, fmtDateTime } from '../api'
+import { api, fmtMoney, fmtDateTime, PAYMENT_KIND_LABEL } from '../api'
 import { Btn, Card, Field, Modal, Notice, Pill, Select, Tabs, useToast, Loading, Empty } from '../components/ui'
 import { useApi } from '../hooks'
 import type { PaymentOrder } from '../types'
@@ -65,7 +65,7 @@ export default function CashierPage() {
                 {filtered.map((p) => (
                   <tr key={p.id} className="clickable" onClick={() => setDetail(p)}>
                     <td className="mono small">{p.code}</td>
-                    <td>{p.direction === 'out' ? '付出' : '收入'}<div className="small muted">{p.kind}</div></td>
+                    <td>{p.direction === 'out' ? '付出' : '收入'}<div className="small muted">{PAYMENT_KIND_LABEL[p.kind] ?? p.kind}</div></td>
                     <td>{p.employee_name}</td>
                     <td className="num"><b>{fmtMoney(p.amount_cents)}</b></td>
                     <td><Pill status={p.status} />{p.status === 'unknown' && <div className="small muted">已查 {p.query_count} 次</div>}</td>

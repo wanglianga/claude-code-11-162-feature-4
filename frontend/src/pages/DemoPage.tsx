@@ -43,14 +43,14 @@ export default function DemoPage() {
 
   return (
     <div>
-      <div className="doc-banner">
-        <div style={{ fontSize: 34 }}>🎬</div>
-        <div className="grow">
-          <h2>六大业务场景 · 可一键真实执行</h2>
-          <p>每个剧本都在后端真实调用领域服务与本地收付款模拟，被规则拒绝的动作也会原样展示；所有结果均可在「事实台账」复核。</p>
+        <div className="doc-banner">
+          <div style={{ fontSize: 34 }}>🎬</div>
+          <div className="grow">
+            <h2>业务场景剧本中心 · 14 个剧本可一键真实执行</h2>
+            <p>前 7 个为借款/报销/净额结算基线场景，后 7 个为<b>差旅票证退改签</b>场景（原子换票、先买后退、退款未知追号、报价过期与区段限定、并发同票、双票处置、回执丢失查询）。每个剧本都在后端真实调用领域服务与本地模拟，被规则拒绝的动作也会原样展示；所有结果均可在「事实台账」与「票证退改签」页复核。</p>
+          </div>
+          {isAdmin && <Btn variant="warn" disabled={resetting} onClick={reset}>{resetting ? '重置中…' : '♻️ 重置基线数据'}</Btn>}
         </div>
-        {isAdmin && <Btn variant="warn" disabled={resetting} onClick={reset}>{resetting ? '重置中…' : '♻️ 重置基线数据'}</Btn>}
-      </div>
       {!isAdmin && <Notice tone="info">你当前以「{user!.name}（{user!.role}）」身份浏览；剧本动作由服务端以对应业务身份（员工/经理/财务/出纳）执行。需要重置数据请用 <b>admin / demo1234</b> 登录管理后台或本页。</Notice>}
 
       {scenarios.loading ? <Loading /> : (
@@ -94,6 +94,7 @@ export default function DemoPage() {
             <div>4️⃣ <b>chen</b>：财务复核队列核定新行、结算、关单、对郑凯案例发起事后否认。</div>
             <div>5️⃣ <b>wang</b>：出纳执行放款/净额付款；对何静丢失回执的未知还款两次查询至到账；处理追偿款。</div>
             <div>6️⃣ <b>he</b>：查看应还差额 140 与待还入口；<b>zheng</b>：查看追偿与还款；<b>admin</b>：组织变更与重置。</div>
+            <div style={{ borderTop: '1px dashed var(--border)', paddingTop: 8 }}>🎫 <b>退改签专线</b>：用 <b>lin / demo1234</b> 打开「票证退改签」，可对 TK1 发起改程（报价→提交）；用 <b>zhou</b> 在同一页批准 400 元上限；用 <b>chen</b> 核对原票并执行原子换票（可选 reject/unknown 脚本看异常分支）；用 <b>wang</b> 在「出纳收付」或本页差额队列执行 300 元补款；也可直接运行下方 7 个退改签剧本，查看 TK3 退款未知追号、TK6 过期报价+去程已用+私人延行、TK9 双票保留等基线。</div>
           </div>
         </div>
       </Card>

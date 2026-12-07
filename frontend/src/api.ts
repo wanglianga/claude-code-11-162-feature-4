@@ -127,6 +127,31 @@ export const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
   unknown: { text: '结果未知', cls: 'orange' },
   partially_repaid: { text: '部分追回', cls: 'orange' },
   repaid: { text: '已追回', cls: 'green' },
+  // 退改签改程单状态（其余复用既有状态标签）
+  manager_rejected: { text: '经理已驳回', cls: 'red' },
+  manager_approved: { text: '经理已批准追加', cls: 'green' },
+  finance_verified: { text: '财务已核原票', cls: 'purple' },
+  executing: { text: '票务执行中', cls: 'blue' },
+  op_rejected: { text: '票务端拒绝', cls: 'red' },
+  atomic_done: { text: '原子换票成功', cls: 'teal' },
+  new_issued: { text: '新票已出待退旧', cls: 'blue' },
+  refund_tracking: { text: '退款追踪中', cls: 'orange' },
+  dual_tickets: { text: '双票待处置', cls: 'red' },
+  dual_kept: { text: '已保留双票', cls: 'orange' },
+  funds_pending: { text: '差额待出纳', cls: 'orange' },
+  funds_settled: { text: '差额已结清', cls: 'green' },
+  // 票证/区段/报价状态
+  valid: { text: '有效', cls: 'green' },
+  partial_used: { text: '部分已用', cls: 'orange' },
+  used: { text: '已使用', cls: 'gray' },
+  changed_superseded: { text: '已被换票取代', cls: 'teal' },
+  refunded: { text: '已退票', cls: 'gray' },
+  partially_refunded: { text: '部分退票', cls: 'orange' },
+  changed: { text: '已换出', cls: 'teal' },
+  available: { text: '可用', cls: 'green' },
+  active: { text: '有效', cls: 'green' },
+  expired: { text: '已过期', cls: 'red' },
+  done: { text: '已关闭', cls: 'green' },
 }
 
 export function statusPill(status: string) {
@@ -146,6 +171,50 @@ export const PAYER_LABEL: Record<string, string> = {
   self: '员工本人支付',
   company: '公司直接支付',
   third_party: '他人代付',
+}
+
+export const PAYMENT_KIND_LABEL: Record<string, string> = {
+  loan_disbursement: '借款放款',
+  net_settlement: '净额结算付款',
+  repayment: '员工还款',
+  recovery_repayment: '追偿款回收',
+  ticket_topup: '改程差额付款',
+}
+
+export const TICKET_CHANGE_STATUS_LABEL: Record<string, string> = {
+  submitted: '员工已提交',
+  manager_rejected: '经理已驳回',
+  manager_approved: '经理已批准追加',
+  finance_verified: '财务已核原票',
+  executing: '票务执行中（未知）',
+  op_rejected: '票务端明确拒绝',
+  atomic_done: '原子换票成功',
+  new_issued: '新票已出',
+  refund_tracking: '退票追踪中',
+  dual_tickets: '双票待处置',
+  dual_kept: '确认保留双票',
+  funds_pending: '差额待出纳',
+  funds_settled: '资金差额结清',
+  completed: '改程已关单',
+  cancelled: '已取消',
+}
+
+export const TICKET_OP_TYPE_LABEL: Record<string, string> = {
+  quote: '报价',
+  issue: '出票',
+  atomic_change: '原子换票',
+  refund: '退票',
+  query: '查询',
+}
+
+export const TODO_KIND_LABEL: Record<string, string> = {
+  refund_chase: '追退款号（财务）',
+  refund_chase_employee: '协同追退款（员工）',
+  op_reconcile: '未知操作对账',
+  atomic_rejected: '原子换票被拒',
+  issue_rejected: '出票被拒',
+  dual_decision: '双票处置决定',
+  old_ticket_followup: '旧票后续追踪',
 }
 
 export const KIND_LABEL: Record<string, string> = {

@@ -16,6 +16,7 @@ from .db import BASE_DIR, connect, init_db
 from .errors import ApiError
 from .seed import seed_if_empty
 from .routers import auth, meta, trips, receipts, reports, loans, finance, cashier, admin, ledger
+from .routers.tickets import router as tickets_router, change_router as ticket_changes_router, refund_router as ticket_refunds_router
 
 
 @asynccontextmanager
@@ -89,6 +90,9 @@ app.include_router(finance.router)
 app.include_router(cashier.router)
 app.include_router(admin.router)
 app.include_router(ledger.router)
+app.include_router(tickets_router)
+app.include_router(ticket_changes_router)
+app.include_router(ticket_refunds_router)
 
 
 # ---- 前端静态产物（Docker/单进程模式；本地开发用 Vite 代理）----

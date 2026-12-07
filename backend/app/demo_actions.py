@@ -12,6 +12,7 @@ from typing import Any
 from . import services as svc
 from .errors import ApiError
 from .serializers import find_occupancy, report_dict
+from .demo_tickets import TICKET_ACTIONS, TICKET_SCENARIOS
 
 
 def _user(conn: sqlite3.Connection, username: str) -> sqlite3.Row:
@@ -325,6 +326,7 @@ ACTIONS = {
     "self-approve": act_self_approve,
     "receipt-lost": act_receipt_lost,
     "denial-chain": act_denial_chain,
+    **TICKET_ACTIONS,
 }
 
 SCENARIO_CATALOG = [
@@ -335,4 +337,5 @@ SCENARIO_CATALOG = [
     {"key": "receipt-lost", "title": "还款回执丢失", "desc": "何静应还差额140元的还款回执渠道查无流水，状态未知；未到账不计清偿，出纳对原单再次查询后到账。", "icon": "🧾"},
     {"key": "denial-chain", "title": "已付费用被后证据否认", "desc": "郑凯已关单的铜川住宿500元被协查证据否认：开追偿调整、关单闸门拦截、员工还款到账后重新关单，原转账不删。", "icon": "⚖️"},
     {"key": "file-rename", "title": "改名不生成新票", "desc": "同一文件内容改名后重新登记，内容哈希命中去重，仍是同一张票据。", "icon": "📄"},
+    *TICKET_SCENARIOS,
 ]

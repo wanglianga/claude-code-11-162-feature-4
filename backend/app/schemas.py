@@ -131,3 +131,66 @@ class RepaymentIn(BaseIn):
 
 class DemoActionIn(BaseIn):
     key: str
+
+
+# ---------------------------------------------------------------- 票证退改签
+
+class QuoteSegmentIn(BaseIn):
+    seq: int | None = None
+    replace_segment_id: int | None = None
+    service_date: str = Field(min_length=8, max_length=10)
+    from_station: str = Field(min_length=1, max_length=40)
+    to_station: str = Field(min_length=1, max_length=40)
+    carrier_no: str = ""
+    scope: str = "business"  # business | private
+    price_cents: OptCents = None
+
+
+class QuoteIn(BaseIn):
+    ticket_id: int
+    operated_segment_ids: list[int] = Field(default_factory=list)
+    target_segments: list[dict[str, Any]] = Field(default_factory=list)
+    sim_script: str = "normal"
+
+
+class ChangeCreateIn(BaseIn):
+    quote_no: str = Field(min_length=4, max_length=64)
+    reason: str = Field(min_length=4, max_length=500)
+
+
+class ChangeManagerApproveIn(BaseIn):
+    max_additional_cents: OptCents = None
+    scope_note: str = ""
+    note: str = ""
+
+
+class ChangeRejectIn(BaseIn):
+    reason: str = Field(min_length=2, max_length=500)
+
+
+class FinanceVerifyIn(BaseIn):
+    protocol: str  # atomic_swap | buy_refund
+    note: str = ""
+
+
+class ExecuteAtomicIn(BaseIn):
+    sim_script: str = "normal"  # normal | reject | fail | unknown_then_ok | unknown_always
+
+
+class ExecuteBuyRefundIn(BaseIn):
+    issue_script: str = "normal"
+    refund_script: str = "normal"
+
+
+class OpQueryIn(BaseIn):
+    op_id: int | None = None
+
+
+class DualDecisionIn(BaseIn):
+    decision: str  # keep_both | retry_refund
+    note: str = ""
+    sim_script: str = "normal"
+
+
+class ChangeCancelIn(BaseIn):
+    reason: str = ""

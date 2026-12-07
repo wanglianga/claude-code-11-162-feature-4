@@ -5,6 +5,7 @@ import LoginPage from './pages/Login'
 import DashboardPage from './pages/Dashboard'
 import TripsPage from './pages/TripsPage'
 import ReceiptsPage from './pages/ReceiptsPage'
+import TicketsPage from './pages/TicketsPage'
 import ReportsListPage from './pages/ReportsListPage'
 import ReportDetailPage from './pages/ReportDetailPage'
 import LoansPage from './pages/LoansPage'
@@ -28,6 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/trips', label: (r) => (r === 'manager' ? '行程审批' : '行程管理'), ico: '🧭',
     roles: ['employee', 'manager', 'finance', 'cashier', 'admin'], group: '业务流程' },
   { to: '/receipts', label: '票据库', ico: '🧾', roles: ['employee', 'manager', 'finance', 'cashier', 'admin'] },
+  { to: '/tickets', label: '票证退改签', ico: '🎫', roles: ['employee', 'manager', 'finance', 'cashier', 'admin'], group: '业务流程' },
   { to: '/reports', label: '报销单', ico: '📑', roles: ['employee', 'manager', 'finance', 'cashier', 'admin'] },
   { to: '/loans', label: '借款与待还', ico: '💰', roles: ['employee', 'manager', 'finance', 'cashier', 'admin'] },
   { to: '/finance', label: '财务复核 / 结算', ico: '✅', roles: ['finance', 'admin'], group: '财务与资金' },
@@ -40,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
 const TITLES: [string, string][] = [
   ['/reports/', '报销单详情'],
   ['/reports', '报销单'],
+  ['/tickets', '差旅票证退改签（虚构票务端）'],
   ['/trips', '行程申请与审批'],
   ['/receipts', '票据库（结构化样例）'],
   ['/loans', '借款、到账与待还'],
@@ -107,6 +110,7 @@ function Shell() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/trips" element={<TripsPage />} />
             <Route path="/receipts" element={<ReceiptsPage />} />
+            <Route path="/tickets" element={<TicketsPage />} />
             <Route path="/reports" element={<ReportsListPage />} />
             <Route path="/reports/:id" element={<ReportDetailPage />} />
             <Route path="/loans" element={<LoansPage />} />

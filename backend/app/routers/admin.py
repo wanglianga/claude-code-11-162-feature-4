@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 
 from ..db import get_db
 from ..deps import current_user, require_roles
-from ..seed import reset_demo
+from ..seed import reset_demo, SEED_VERSION
 from ..demo_actions import run_action
 from ..serializers import user_brief
 from .. import services
@@ -55,9 +55,11 @@ def demo_reset(user: sqlite3.Row = Depends(ADMIN), conn: sqlite3.Connection = De
     reset_demo(conn)
     counts = {}
     for t in ("users", "trips", "receipts", "reports", "expense_lines", "loans",
-              "settlements", "payment_orders", "adjustments", "ledger_entries", "audit_logs"):
+              "settlements", "payment_orders", "adjustments", "ledger_entries", "audit_logs",
+              "ticket_tickets", "ticket_segments", "ticket_quotes", "ticket_changes",
+              "ticket_ops", "ticket_refunds", "ticket_todos"):
         counts[t] = conn.execute(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"]
-    return {"ok": True, "seed_version": "hj-travel-demo-v1-20261206", "counts": counts}
+    return {"ok": True, "seed_version": SEED_VERSION, "counts": counts}
 
 
 @router.post("/demo/action")

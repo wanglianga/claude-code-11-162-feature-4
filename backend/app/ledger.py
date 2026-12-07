@@ -6,6 +6,7 @@
   CASH                 公司模拟资金账户（银行存款+库存现金合并）
   LOAN_RECV:<uid>      其他应收款—员工借款
   RECOVERY_RECV:<uid>  其他应收款—追偿调整
+  TICKET_REFUND_RECV:<uid> 其他应收款—票务退款（原路退回原刷卡人、待与追加报销轧差）
   TRAVEL_EXPENSE       差旅费用（按分录 memo 区分类别/行程）
   PAYABLE_EMP:<uid>    其他应付款—员工报销
 """
@@ -21,6 +22,7 @@ ACCOUNT_EXPENSE = "TRAVEL_EXPENSE"
 ACCOUNT_PAYABLE = "PAYABLE_EMP"
 ACCOUNT_LOAN_RECV = "LOAN_RECV"
 ACCOUNT_RECOVERY_RECV = "RECOVERY_RECV"
+ACCOUNT_TICKET_REFUND_RECV = "TICKET_REFUND_RECV"
 
 ACCOUNT_NAMES = {
     ACCOUNT_CASH: "公司模拟资金账户",
@@ -28,6 +30,7 @@ ACCOUNT_NAMES = {
     ACCOUNT_PAYABLE: "其他应付款—员工报销",
     ACCOUNT_LOAN_RECV: "其他应收款—员工借款",
     ACCOUNT_RECOVERY_RECV: "其他应收款—追偿调整",
+    ACCOUNT_TICKET_REFUND_RECV: "其他应收款—票务退款（原刷卡人代收）",
 }
 
 

@@ -15,9 +15,11 @@ from .policy import SAMPLE_RECEIPTS
 from .security import hash_password
 from .timeutil import at, iso
 
-SEED_VERSION = "hj-travel-demo-v1-20261206"
+SEED_VERSION = "hj-travel-demo-v2-tickets-20261206"
 
 ALL_TABLES = [
+    "ticket_todos", "ticket_refunds", "ticket_ops", "ticket_changes", "ticket_quotes",
+    "ticket_segments", "ticket_tickets",
     "ledger_entries", "audit_logs", "payment_orders", "adjustments", "settlements",
     "expense_lines", "reports", "receipts", "loans", "org_changes", "sessions",
     "trips", "users", "app_meta",
@@ -34,6 +36,10 @@ def seed_if_empty(conn: sqlite3.Connection) -> bool:
     row = conn.execute("SELECT value FROM app_meta WHERE key='seed_version'").fetchone()
     if row and row["value"] == SEED_VERSION:
         return False
+    if row is not None:
+        # 旧版本基线：演示库直接重置到包含退改签子系统的新基线（数据均为虚构演示数据）
+        reset_demo(conn)
+        return True
     seed_demo(conn)
     return True
 
@@ -503,6 +509,12 @@ def seed_demo(conn: sqlite3.Connection) -> None:
           entity_type="report", entity_id=rb6,
           detail={"code": "RB-2026-1120-TC", "note": "费用/借款/现金均结清，首次关单"},
           at=at("2026-11-24", "15:00"))
+
+    # ================================================================
+    # 退改签子系统种子：虚构票务端 9 张票 + 标准演算案例 + 全部异常基线
+    # ================================================================
+    from .seed_tickets import seed_ticket_cases
+    seed_ticket_cases(conn, _uid)
 
     conn.execute("INSERT INTO app_meta (key,value) VALUES ('seed_version',?)", (SEED_VERSION,))
     conn.commit()

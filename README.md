@@ -59,6 +59,93 @@
 
 ---
 
+## 一·补、差旅票证退改签子系统（本轮新增）
+
+在原借款/报销/净额结清系统之上，新增「公务行程改期」完整业务链与**本地虚构票务端 HJ-TICKET**
+（`backend/app/ticketing.py`：稳定票号、自然人旅客、服务日期路线、可用区段、当前有效状态；
+模拟报价 / 出票 / 原子换票 / 退票 / 按原操作号查结果；无任何外部网络调用）。
+前端新增「🎫 票证退改签」页（`/tickets`，`frontend/src/pages/TicketsPage.tsx`），
+后端新增 `app/ticket_services.py`（编排）、`app/ticket_serializers.py`、`app/seed_tickets.py`、
+`app/demo_tickets.py` 与 `app/routers/tickets.py`（19 个 ticket 路径；OpenAPI 总路径 63）。
+
+### 1. 协议选择与额度治理
+
+题目给出两种执行协议，本系统在**同一已批准改程单**内都能真实办理；公司标准协议为
+**原子换票 `atomic_swap`**（`policy.COMPANY.ticket_change_protocol`），由财务在
+`/finance-verify` 时选定。员工侧只有「发起改程」一个入口（报价对比页同时展示两种演算，但没有
+执行按钮）；执行端点仅 `finance/admin`，出纳差额仍走统一 `/api/cashier/payments` 通道。
+两种协议的净追加在执行时都与经理批准的 `max_additional_cents` 硬校验，超限返回
+`409 cap_exceeded`，无法切按钮绕额度。
+
+### 2. 标准演算（种子与 210 条断言按此复算）
+
+样例旧票实际 **1000** 元且已报销（只作原有基础，改程时不重报）；原路退票扣 100、净退 **900**；
+新同一行程标准价 **1200**、新购促销 **1100**；原子换票变更费 **100** 且不收退票费；
+经理准追加最多 **400**；员工可临时垫 1100。
+
+| 协议 | 资金演算 | 一笔/两笔动作 | 最终本次出行成本 |
+| --- | --- | --- | --- |
+| **原子换票** | 补款 = 标准 1200 + 变更费 100 − 旧票基础 1000 = **300** | 一笔 `ticket_topup` 300；旧票被换区段同时失效、新票标准价生效，无两张有效票 | 1000 + 300 = **1300** |
+| **先买后退** | 先垫促销 **1100** 出新票；旧票净退 **900** 回原刷卡人；轧差净追加 = 1100 − 900 = **200** | 员工垫资 1100 + 票务退款 900（追踪）+ 公司一笔差额 **200** | 1000 + 200 = **1200**（省 100，代价是垫资占用与双票窗口） |
+
+页面与详情同时展示：旧票 1000、新票价格、手续费、真实退款（确认/未知区分）、净追加与最终净成本、
+私人承担分解。
+
+### 3. 领域规则与异常分支（全部有种子 + 剧本 + E2E 断言）
+
+- **身份与区段**：只能操作本人名下票（非本人 → `403 ticket_not_owner`，种子 TK8 为何静票）；
+  已使用/已退/已换区段不可选；含已用区段时禁止按整张未使用票操作（`partial_used_must_scope`），
+  只能勾选未用区段——种子 TK6 往返票去程 500 已乘（`used` 事实不删除）、回程 500 待改，
+  报价/可退基础限回程：标准回程 600、变更费 50、原子净追加 150；另加 12/11 成都东→重庆北
+  私人段 200，`private_bear_cents=200` 个人承担、不进报销。
+- **报价过期**：报价带 `expires_at`（10 分钟 TTL）；种子 `QT-SEED-EXPIRED-6` 已过期，
+  执行 → `409 quote_expired`；`/requote` 沿用同一目标重算（私人段价格保留）后才可执行。
+- **未知/拒绝语义**（模拟脚本 `normal/reject/fail/unknown_then_ok/unknown_always`）：
+  原子接口明确拒绝 → 操作 `rejected`、改程 `op_rejected`、**旧票仍 valid**（TK5 可取消）；
+  原子未知 → 只按同一 `op_no` 查询，第 2 次查询确认后才落地换票并恢复新票号/状态（TK4 + 剧本
+  `ticket-receipt-lost` 对应「补款后出票回执丢失」）；新出票未知时**不会先退旧票**。
+- **退款未知**：种子 TK3 `TFR-SEED-1003` 预置 unknown（step=1），`expected_refund=900`
+  但 `confirmed=0`，员工与财务各有追号待办；`POST /api/ticket-refunds/{id}/query` 原号查询到账后
+  才写退款应收/冲减分录并轧差生成 200 差额（剧本 `ticket-refund-chase`）。
+- **退款失败双票**：种子 TK9 `CHG-20261206-DUAL9` 退票失败，旧票与新票均 valid，生成
+  `dual_decision` + `old_ticket_followup` 待办；财务 `dual-decision=keep_both` 留痕后状态
+  `dual_kept`，关单闸门仍以 `todo_open`/最近退款失败阻断（`409 change_close_blocked`）；
+  `retry_refund` 成功后旧失败尝试保留为历史、不再挡关单（E2E 用 TK8 走了 fail→retry→结清）。
+- **并发同票**：`ticket_changes` 对 `old_ticket_id` 的未终结单有部分唯一索引
+  `ux_ticket_change_active` + 服务层预查；同票第二个申请 → `409 ticket_change_in_progress`；
+  剧本 `ticket-concurrent` 用两个独立连接 + 屏障线程实证恰好一个成功。
+- **原路退款打回原刷卡人**：`ticket_refunds.target_account` 取旧票 `payer_card_label`
+  （林晓招行 ****1006 / 何静建行 ****1008），详情资金链与断言核对一致。
+- **跨报销单关联与基础调整**：改程单关联原报销单/费用行（`original_report_id/original_line_id`，
+  种子 TK1–TK6/TK9 各有完整「借款到账 1000 → 费用核定 1000 → 全额轧差结算」基础链），
+  执行后生成**改程行程 + 改程追加报销单 + 已核定费用行 + 台账分录 + `ticket_topup` 付款单**
+  （`payment_orders.kind` 新增 `ticket_topup`、新增 `ticket_change_id` 列，含旧库幂等迁移）。
+  基础借款/已付费用不删除、不重报；终态余额由分录实时汇总（E2E 核对林晓应付/退款应收账户）。
+- **关单闸门** `ticket_serializers.change_closure`：未知操作、在途退款、最近一次失败退款、
+  开放待办、未到账差额付款全部为 blocker；`POST /api/ticket-changes/{id}/close` 不满足 → 409。
+
+### 4. 页面与角色交付
+
+`/tickets` 单页按角色呈现：员工「我的改程 + 发起向导（选票/勾选区段/新行程与私人段/
+两协议报价对比/提交）」；经理「待我批准」（上限元输入 + 范围备注 + 驳回原因）；
+财务「财务工作台」（原票实付/已报销/可退/手续费核对、协议与异常脚本选择、执行、重报价、
+双票决定、关单）；出纳「出纳差额队列」（ticket_topup 执行/查询，亦在「出纳收付」页统一处理）；
+所有角色可看「票务端票证库」（票号/旅客/区段/状态/原刷卡卡）与改程详情
+（审批信息、费用分解、旧→新票证链、资金链、退款追踪、待办、操作流水）。
+「演示剧本中心」新增 7 个退改签剧本卡片（目录共 **14** 个）。
+
+### 5. 新增/变更的主要 API（完整见 `/docs`，共 63 paths）
+
+- 票务端：`GET /api/tickets/queue`、`GET /api/tickets/tickets[/{id}]`、
+  `POST /api/tickets/quotes`、`POST /api/tickets/quotes/{id}/expire`、`GET /api/tickets/ops/{op_no}`
+- 改程单：`GET/POST /api/ticket-changes`、`GET /api/ticket-changes/{id}`、
+  `POST /api/ticket-changes/{id}/manager-approve|manager-reject|finance-verify|execute-atomic|
+  execute-buy-refund|query|dual-decision|requote|cancel|close`
+- 退款：`POST /api/ticket-refunds/{id}/query`
+- 出纳差额复用：`POST /api/cashier/payments/{id}/execute|query`（kind=`ticket_topup`）
+
+---
+
 ## 二、技术栈与目录
 
 - **前端**：React 18 + TypeScript（strict）+ React Router 6 + Vite 5；无重型 UI 库，自定义设计系统（`src/styles.css`）。
@@ -68,28 +155,34 @@
 - **本地模拟**：`payment_orders.sim_script`（normal / unknown_then_ok / unknown_always / fail）驱动虚构渠道；无任何外部网络调用。
 
 ```
-/workspace/162
+/workspace/162-feature-4
 ├── Dockerfile                  # 多阶段：node 构建前端 → python-slim 跑 FastAPI 并托管 dist
 ├── docker-compose.yml           # 一键启动 + 持久化卷 /data + healthcheck
 ├── .dockerignore / .gitignore
 ├── README.md
 ├── backend/
 │   ├── requirements.txt
-│   ├── scripts/verify_e2e.py   # 129 项端到端断言（TestClient + 全新临时库 + 真实种子）
+│   ├── scripts/verify_e2e.py   # 210 项端到端断言（TestClient + 全新临时库 + 真实种子）
 │   └── app/
 │       ├── main.py              # 路由、异常处理、CORS、 lifespan 建库播种、SPA 托管
-│       ├── db.py                # SQLite schema（含票据占用部分唯一索引）
+│       ├── db.py                # SQLite schema（票据占用索引 + ticket_* 七表/部分唯一索引/迁移）
 │       ├── money.py security.py timeutil.py errors.py deps.py scope.py
 │       ├── ledger.py audit.py serializers.py schemas.py
-│       ├── services.py          # 全部领域规则与状态机（净额结算协议核心）
-│       ├── policy.py           # 虚构公司/政策/账号/结构化票据样例
-│       ├── seed.py              # 标准演示数据（历史时间戳，第0日/第3日可复算）
-│       ├── demo_actions.py       # 七大剧本一键动作（真实调用领域服务）
+│       ├── services.py          # 既有领域规则与净额结算状态机；ticket_topup 入账回调
+│       ├── ticketing.py          # 【新】虚构票务端：报价/出票/原子换票/退票/按操作查询/脚本
+│       ├── ticket_services.py    # 【新】改程编排：申请→经理上限→财务核票→两协议执行→对账→关单
+│       ├── ticket_serializers.py # 【新】改程聚合序列化与关单闸门
+│       ├── policy.py           # 虚构公司/政策/账号/票据样例/退改签标准演算
+│       ├── seed.py              # 标准演示数据（v2 种子，重置含 ticket_* 表）
+│       ├── seed_tickets.py       # 【新】9 张票务票 + 3 个在途改程基线 + 旧票报销基础链
+│       ├── demo_actions.py       # 七大基线剧本注册
+│       ├── demo_tickets.py       # 【新】七大退改签一键剧本
 │       └── routers/             # auth meta trips receipts reports loans finance cashier admin ledger
+│                                 # + tickets.py【新】/api/tickets、/api/ticket-changes、/api/ticket-refunds
 └── frontend/
     ├── package.json vite.config.ts tsconfig.json index.html
     └── src/ (main.tsx App.tsx api.ts auth.tsx hooks.ts types.ts styles.css
-             components/ui.tsx  pages/ 12 个页面)
+             components/ui.tsx  pages/ 13 个页面，含 TicketsPage.tsx【新】票证退改签)
 ```
 
 ---
@@ -99,7 +192,7 @@
 ### 方式 A：Docker Compose 一键启动（推荐交付方式）
 
 ```bash
-cd /workspace/162
+cd /workspace/162-feature-4
 docker compose up --build
 # 浏览器打开 http://localhost:8000
 # 首次启动自动建表并播种；SQLite 数据持久化在卷 hj-travel-data:/data/app.db
@@ -117,7 +210,7 @@ pip/npm 镜像已配置为清华源 / npmmirror。
 **终端 1 — 后端（端口 8000，首次启动自动建库并播种到 `backend/data/app.db`）：**
 
 ```bash
-cd /workspace/162/backend
+cd /workspace/162-feature-4/backend
 /opt/python-3.12/bin/python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt          # 已配置清华镜像
 .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
@@ -130,7 +223,7 @@ cd /workspace/162/backend
 **终端 2 — 前端（Vite 端口 5173，`/api` 代理到 8000）：**
 
 ```bash
-cd /workspace/162/frontend
+cd /workspace/162-feature-4/frontend
 /opt/node-22/bin/npm install                       # 已配置 npmmirror
 /opt/node-22/bin/npm run dev
 # 打开 http://localhost:5173
@@ -139,7 +232,7 @@ cd /workspace/162/frontend
 ### 方式 C：单进程生产模式（构建前端由 FastAPI 托管，与 Docker 内一致）
 
 ```bash
-cd /workspace/162/frontend && /opt/node-22/bin/npm run build
+cd /workspace/162-feature-4/frontend && /opt/node-22/bin/npm run build
 rm -rf ../backend/static && cp -r dist ../backend/static
 cd ../backend && .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 # 直接打开 http://localhost:8000 即为完整应用（客户端路由回退已配置）
@@ -167,59 +260,91 @@ cd ../backend && .venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --por
 
 登录页提供账号快捷填充 chips；也可 `GET /api/meta/accounts` 查看。
 
+**退改签专线推荐路径**（同一套账号，密码均 `demo1234`）：`lin` 在「🎫 票证退改签」对
+`HC-TKT-20261208-CD-1001` 发起改程（报价页可见 300/200 两种演算）→ `zhou` 在同页「待我批准」
+填上限 400 并批准 → `chen` 在详情选「原子换票」执行（可切 reject/unknown 脚本看异常分支）→
+`wang` 在「出纳差额队列」执行 300 元 → `chen` 关单，详情显示最终成本 1300。
+种子已预置可直接观察的异常基线：`lin` 的 `CHG-20261206-RFD3`（退款未知待查询）、
+`CHG-20261206-EXP6`（报价过期 + 去程已用 + 私人延行）、`CHG-20261206-DUAL9`（退票失败双票待处置）；
+`he` 名下有非本人隔离票 `HC-TKT-20261212-LZ-1008`。「演示剧本中心」的 7 个 🎫 剧本可一键重放全部链路。
+
 ---
 
 ## 五、验证方式与**实际执行结果**
 
-### 1. 后端端到端断言（实际执行，129 项全部通过）
+### 1. 后端端到端断言（实际执行，210 项全部通过）
 
 ```bash
-cd /workspace/162/backend
+cd /workspace/162-feature-4/backend
 .venv/bin/python scripts/verify_e2e.py
-# 结果：================ 验证结果：129 通过 / 0 失败 ================
+# 结果：================ 验证结果：210 通过 / 0 失败 ================
 #       ALL E2E CHECKS PASSED（退出码 0）
 ```
 
 脚本用 `fastapi.testclient.TestClient` 启动真实应用 + 全新临时 SQLite（`/tmp/hj_travel_verify.db`）+ 真实种子，
-覆盖 11 组、129 条断言，包括：
+覆盖 18 组、210 条断言。前 10 组为基线 129 条（主案例数字、角色隔离、台账平衡、回执丢失、争票改名、
+全新净额流程、未知付款、经理更换、事后否认追偿、审计），第 11–18 组为退改签 81 条，包括：
 
-- 10 个账号登录、错误密码 401；
-- 主案例全部数字与时间戳（800/600/200、第0日 11-16、第3日 11-19、净额 300 一笔 15:10）；
-- 角色隔离：员工仅本人数据（越权 404）、员工/出纳不能进财务队列（403）、出纳不能核定金额（403）、财务不能执行付款（403）、经理自批 403 `self_approval_blocked`、经理可见范围；
-- 台账试算平衡、何静未知还款下 `LOAN_RECV:he=14000`、林晓/孙鹏/郑凯账户轧平、费用累计 221000；
-- 回执丢失链：在途重复还款 409 → 关单 409 → 原单查询到账 → 余额 0 → 关单；
-- 争票 409 `receipt_occupied` 且错误信息指出原单；改名同哈希返回同一票据与别名；
-- 全新单据完整链路（行程未批不能借款 → 批准 → 借款批准/到账分离 → 两行拆分校验 → 提交 → 退回补证（原行 return_count=1、receipt_id 不变）→ 核定 → 结算数学 → 付款前关单 409 → 执行 → 关单）；
-- 对外未知付款：执行置 unknown → 再次执行 409 `payment_unknown` → 两次查询到账；
-- 经理更换 + 新经理审批 + 员工无权组织变更 403；
-- 事后否认链：追偿 500 → 关单拦截 → 还款 → 查询到账 → 重新关单 → 原两笔转账金额/状态不变 → 追偿账户归零且台账平衡；
-- 重置端点后 7 个演示动作全部 `result.ok=true`；审计日志含全部关键动作。
+- **C1 原子换票 canonical（TK1）**：报价精确等于 标准1200/促销1100/退票费100净退900/原子费100/补300/
+  先买净追加200；员工批经理 → 403；出纳核票 → 403；经理批准上限 40000（明确旅客+目标）；财务选定协议；
+  执行后旧票 `changed_superseded`+区段 changed、新票标准价 1200；30000 `ticket_topup` 出纳执行到账；
+  关单；最终成本 1000+300=**1300**；台账平衡。
+- **C2 先买后退（TK2，正常退款）**：促销新票 1100、退款 succeeded 确认 900、退款目标卡=旧票原刷卡卡
+  （含 ****1006）、旧票 refunded、轧差净追加 200、出纳付 200、关单；最终成本 **1200**；
+  `TICKET_REFUND_RECV:lin` 与 `PAYABLE_EMP:lin` 终态清零。
+- **C3 种子未知退款（TK3/TFR-SEED-1003）**：初始 unknown/confirmed=0/无差额单；员工按原退款号查询 →
+  确认 900 → 自动轧差生成 200 差额 → 出纳执行 → 关单；追号待办全部 done。
+- **C4 原子未知+回执丢失（TK4）**：unknown_then_ok 首次执行 unknown、第 1 次查询仍 unknown、
+  第 2 次查询成功并对账落地（新票号/网关流水恢复、旧票失效、300 差额）→ 付款关单。
+- **C5 原子明确拒绝（TK5）**：sim_script=reject → `op_rejected`/op rejected/无新票；旧票仍 valid、
+  区段 available；员工取消 → cancelled。
+- **C6 过期报价+已用去程+私人延行（TK6/CHG-EXP6）**：过期报价执行 → 409 `quote_expired`；
+  requote 后基础限回程 500、标准回程 600、原子补 150、私人 200 保留；执行后新票两段价格
+  [200,600]、去程仍 used、回程 changed；付 150 关单。
+- **C7 并发/非本人/失败重试/双票保留（TK7/TK8/TK9）**：同票第二个改程 → 409
+  `ticket_change_in_progress`；林晓对何静 TK8 报价 → 403 `ticket_not_owner`；何静本人报价数字
+  800→960/880/净退720/净追加160；buy-refund refund_script=fail → dual_tickets（新旧票均 valid、
+  dual_decision 待办）；dual-decision=retry_refund 成功 → 第二次退款 succeeded、补 16000、关单；
+  种子 TK9 keep_both → dual_kept + old_ticket_followup 开放 → 关单 409 `change_close_blocked`
+  且 blockers 含 todo_open；退改签 14 个关键审计动作齐全；终态林晓应付 −110000（仅 TK9 保留分支）、
+  何静应付 0、所有票务退款应收账户为 0、试算平衡。
+- **重置后 14 个演示动作**（7 基线 + 7 退改签）全部 `result.ok=true`；场景目录 14 个；
+  重置后审计含 ticket.atomic.succeeded / ticket.refund.succeeded / ticket.dual.keep_both /
+  ticket.change.close / ticket.change.manager_approve。
 
 ### 2. 前端构建（实际执行，TypeScript strict + Vite 通过）
 
 ```bash
-cd /workspace/162/frontend
+cd /workspace/162-feature-4/frontend
 /opt/node-22/bin/npm run build
-# tsc -p tsconfig.json --noEmit 无错误；vite build ✓ 50 modules transformed
-# dist/index.html + assets/index-*.css (14.4 kB) + index-*.js (268 kB / gzip 84 kB)
+# tsc -p tsconfig.json --noEmit 无错误；vite build ✓ 51 modules transformed
+# dist/index.html + assets/index-*.css (14.40 kB / gzip 3.85 kB)
+#       + index-*.js (308.41 kB / gzip 96.53 kB)
 ```
 
 ### 3. 单进程集成冒烟（实际执行）
 
-将 `frontend/dist` 复制到 `backend/static` 后用 uvicorn 启动，实测：
+将 `frontend/dist` 复制到 `backend/static` 后用 `.venv/bin/uvicorn app.main:app --port 8011` 启动
+（默认 `backend/data/app.db` 首次自动建表播种），实测：
 
-- `GET /` → 200 `text/html`（React 入口）；
-- `GET /reports/999`（客户端路由深链）→ 200 `text/html`（SPA 回退）；
-- `GET /assets/index-*.js` → 200 `text/javascript`；
-- `GET /api/health` → `{"ok":true,...}`；`GET /docs` → 200；`GET /openapi.json` → 44 paths；
-- 登录（lin/chen 等）与业务 API 经同源 8000 端口正常返回。
+- `GET /api/health` → `{"ok":true,"service":"hj-travel-expense",...}`；
+- `POST /api/auth/login`（lin/demo1234）→ 令牌；`GET /api/tickets/queue`（lin）→ 计数与 3 张本人改程；
+  `GET /api/tickets/tickets`（lin）→ 10 张本人可见票（何静 TK8 被隔离）；
+- `GET /` → 200 `text/html`（React 入口，标题「宏基建设 · 差旅借款与报销」）；
+- `GET /assets/index-*.js` → 200（327,932 字节）；`GET /openapi.json` → **63 paths**（其中 19 个 ticket 路径）。
 
-### 4. 数据层冒烟
+### 4. 数据层冒烟（当前种子实际计数）
 
-种子初始化后 `trial_balance` 借贷各 622,000 分完全平衡；6 张行程 / 6 张票据 / 4 张报销单 / 6 行费用 / 4 笔借款 / 8 张付款单 / 34 条分录。
+种子初始化后 `trial_balance` 借贷各 **2,942,000 分**完全平衡；
+10 用户 / 15 行程 / 15 票据 / 13 报销单 / 15 费用行 / 11 借款 / 15 付款单 / 80 条台账分录；
+票务端 11 张票证（9 张种子票 + TK3N/TK9N 两张新票）、12 区段、3 报价、3 改程单、4 操作、2 退款、4 待办；
+`TRAVEL_EXPENSE` 余额 1,141,000 分（基线 221,000 + 7 条旧票基础行 700,000 + TK3/TK9 新票行 220,000）。
 
-> 未执行项（如实说明）：本容器无 Docker CLI/守护进程，未实际 `docker compose build`；无无头浏览器，未做浏览器自动化点击。
-> 前端正确性由 `tsc --strict` 与生产构建保证，后端行为由 129 条 HTTP 级断言覆盖；建议评审者按第四节账号在浏览器中走一遍「演示剧本中心」。
+> 未执行项（如实说明）：本容器无 Docker CLI/守护进程，未实际 `docker compose build`（Dockerfile/Compose
+> 按标准多阶段编写，`.dockerignore` 已排除 node_modules/.venv/dist/data，依赖源固定镜像）；
+> 无无头浏览器，未做浏览器自动化点击。前端正确性由 `tsc --strict` + 生产构建保证，
+> 后端行为由 210 条 HTTP 级断言（含 14 个一键剧本真实执行）覆盖；建议评审者按第四节账号在浏览器中
+> 走一遍「票证退改签」页与「演示剧本中心」。
 
 ---
 
@@ -252,6 +377,12 @@ cd /workspace/162/frontend
 - 出纳：`GET /api/cashier/payments`、`GET /api/cashier/payments/{id}`、`POST /api/cashier/payments/{id}/execute|query`
 - 管理/演示：`GET /api/users`、`GET /api/org-changes`、`POST /api/admin/org-change`、`POST /api/demo/reset`、`POST /api/demo/action`
 - 台账：`GET /api/ledger/entries`、`GET /api/ledger/balances`、`GET /api/ledger/audit`
+- 票证退改签（本轮新增，标签 `tickets` / `ticket-changes` / `tickets`）：
+  `GET /api/tickets/queue`、`GET /api/tickets/tickets[/{id}]`、`POST /api/tickets/quotes`、
+  `POST /api/tickets/quotes/{id}/expire`、`GET /api/tickets/ops/{op_no}`；
+  `GET/POST /api/ticket-changes`、`GET /api/ticket-changes/{id}`、
+  `POST /api/ticket-changes/{id}/manager-approve|manager-reject|finance-verify|execute-atomic|execute-buy-refund|query|dual-decision|requote|cancel|close`；
+  `POST /api/ticket-refunds/{id}/query`。
 
 ---
 

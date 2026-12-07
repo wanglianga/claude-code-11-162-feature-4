@@ -659,6 +659,15 @@ def mark_payment_succeeded(conn: sqlite3.Connection, pay: sqlite3.Row, *, at: st
             (L.ACCOUNT_CASH, "credit", amt, "payment", pay["id"], f"模拟资金账户支付净额 {pay['code']}"),
         ], occurred_at=ts, event_key=f"PAY-OK-{pay['code']}")
         _refresh_settlement(conn, pay["settlement_id"], at=ts)
+    elif kind == "ticket_topup":
+        L.post_entries(conn, [
+            (L.sub(L.ACCOUNT_PAYABLE, pay["employee_id"]), "debit", amt, "payment", pay["id"],
+             f"票证改程差额付款到账 {pay['code']}（净追加，旧票基础不重报）"),
+            (L.ACCOUNT_CASH, "credit", amt, "payment", pay["id"],
+             f"模拟资金账户支付改程差额 {pay['code']}"),
+        ], occurred_at=ts, event_key=f"PAY-OK-{pay['code']}")
+        from . import ticket_services as _ts
+        _ts.on_topup_paid(conn, pay)
     elif kind == "repayment":
         L.post_entries(conn, [
             (L.ACCOUNT_CASH, "debit", amt, "payment", pay["id"], f"员工还款到账 {pay['code']}（回执 {pay['receipt_ref'] or '—'}）"),
